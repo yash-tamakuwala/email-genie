@@ -19,6 +19,7 @@ interface CategorizationResult {
   shouldPinConversation: boolean;
   shouldSkipInbox: boolean;
   shouldMarkReadAndLabel: boolean;
+  shouldMarkAsRead?: boolean;
   suggestedLabels: string[];
   reasoning: string;
   confidence: number;
@@ -68,6 +69,7 @@ export default function TestCategorizationPage() {
     if (result.shouldPinConversation) nextActions.push("Pin conversation");
     if (result.shouldSkipInbox) nextActions.push("Archive (skip inbox)");
     if (result.shouldMarkReadAndLabel) nextActions.push("Mark as read & move to label");
+    if (result.shouldMarkAsRead) nextActions.push("Mark as read");
     if (result.suggestedLabels.length > 0) {
       nextActions.push(`Apply labels: ${result.suggestedLabels.join(", ")}`);
     }

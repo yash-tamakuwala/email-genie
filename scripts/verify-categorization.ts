@@ -1,7 +1,12 @@
+import { spawnSync } from "node:child_process";
+import path from "node:path";
 import {
   findMatchingRule,
   applyRuleConstraints,
   findRuleByName,
+  fallbackCategorization,
+  buildSystemPrompt,
+  CategorizationResultSchema,
   pickHigherPriority,
   type CategorizationResult,
 } from "@/lib/ai";
@@ -36,7 +41,10 @@ function email(p: Partial<{ from: string; subject: string; body: string }> = {})
   return { from: "a@b.com", subject: "s", body: "b", snippet: "", ...p };
 }
 
-function aiResult(p: Partial<CategorizationResult> = {}): CategorizationResult {
+// What the model returns: the schema shape, with no shouldMarkAsRead.
+type ModelResult = Omit<CategorizationResult, "shouldMarkAsRead">;
+
+function aiResult(p: Partial<ModelResult> = {}): ModelResult {
   return {
     shouldMarkImportant: false, shouldPinConversation: false, shouldSkipInbox: false,
     shouldMarkReadAndLabel: false, shouldBlockAndUnsubscribe: false,
@@ -86,6 +94,9 @@ console.log("\n[2] applyRuleConstraints — clamping");
   check("markImportant clamped off", out.shouldMarkImportant, false);
   check("skipInbox clamped off", out.shouldSkipInbox, false);
   check("markReadAndLabel clamped off", out.shouldMarkReadAndLabel, false);
+  check("markAsRead false when rule lacks it", out.shouldMarkAsRead, false);
+  check("markAsRead false when rule lacks it, even if a caller passes it true",
+    applyRuleConstraints({ ...aiResult(), shouldMarkAsRead: true } as ModelResult, r).shouldMarkAsRead, false);
   check("blockAndUnsubscribe clamped off (was unclamped)", out.shouldBlockAndUnsubscribe, false);
   check("permitted label survives", out.suggestedLabels, ["Statements"]);
 }
@@ -93,6 +104,56 @@ console.log("\n[2] applyRuleConstraints — clamping");
   const r = rule({ name: "Blocker", actions: { blockAndUnsubscribe: true } });
   check("blockAndUnsubscribe allowed when rule permits",
     applyRuleConstraints(aiResult({ shouldBlockAndUnsubscribe: true }), r).shouldBlockAndUnsubscribe, true);
+}
+{
+  const r = rule({ name: "Reader", actions: { markAsRead: true } });
+  const out = applyRuleConstraints(aiResult(), r);
+  check("markAsRead true from rule though model result has no such field", out.shouldMarkAsRead, true);
+  check("markAsRead does not imply markReadAndLabel", out.shouldMarkReadAndLabel, false);
+  const both = rule({ name: "ArchiveRead", actions: { markAsRead: true, skipInbox: true } });
+  const combined = applyRuleConstraints(aiResult({ shouldSkipInbox: true }), both);
+  check("markAsRead combines with skipInbox",
+    [combined.shouldMarkAsRead, combined.shouldSkipInbox], [true, true]);
+  const legacy = rule({ name: "ReadLabel", actions: { markReadAndLabel: true, applyLabels: ["News"] } });
+  const legacyOut = applyRuleConstraints(
+    aiResult({ shouldMarkReadAndLabel: true, suggestedLabels: ["News"] }), legacy);
+  check("existing markReadAndLabel rule unaffected",
+    [legacyOut.shouldMarkReadAndLabel, legacyOut.shouldMarkAsRead, legacyOut.suggestedLabels],
+    [true, false, ["News"]]);
+  check("markAsRead false when no rule matched",
+    applyRuleConstraints(aiResult(), null).shouldMarkAsRead, false);
+  check("markAsRead false when no rule matched, even if a caller passes it true",
+    applyRuleConstraints({ ...aiResult(), shouldMarkAsRead: true } as ModelResult, null).shouldMarkAsRead, false);
+}
+{
+  const marker = "Mark as read (applied automatically";
+  const without = rule({ name: "Plain", actions: { skipInbox: true, markReadAndLabel: true } });
+  const withIt = rule({ name: "ReadOnly", actions: { markAsRead: true } });
+  check("prompt for rule without markAsRead omits the automatic mark-as-read line",
+    buildSystemPrompt([without]).includes(marker), false);
+  check("prompt for rule with markAsRead lists the automatic mark-as-read line",
+    buildSystemPrompt([withIt]).includes(marker), true);
+}
+{
+  const keys = Object.keys(CategorizationResultSchema.shape);
+  check("shouldMarkAsRead is not in the model-facing schema", keys.includes("shouldMarkAsRead"), false);
+  check("reasoning and matchedRuleName are still the first two schema keys",
+    keys.slice(0, 2), ["reasoning", "matchedRuleName"]);
+}
+{
+  const reader = rule({
+    name: "ReadIt", conditions: { senderDomain: ["news.com"] }, actions: { markAsRead: true },
+  });
+  const hit = fallbackCategorization(email({ from: "<a@news.com>" }), [reader]);
+  check("fallback (AI unavailable) sets markAsRead from rule",
+    [hit.shouldMarkAsRead, hit.matchedRuleName], [true, "ReadIt"]);
+  check("fallback leaves markAsRead false when no rule matches",
+    fallbackCategorization(email({ from: "<a@other.com>" }), [reader]).shouldMarkAsRead, false);
+  const legacy = rule({
+    name: "Legacy", conditions: { senderDomain: ["news.com"] }, actions: { skipInbox: true },
+  });
+  check("fallback leaves markAsRead false for rule without the field",
+    fallbackCategorization(email({ from: "<a@news.com>" }), [legacy]).shouldMarkAsRead, false);
 }
 {
   const r = rule({ name: "L", actions: { applyLabels: ["Cold Outreach"] } });
@@ -208,5 +269,62 @@ console.log("\n[5] evaluateHealth — failure detection");
   check("healthy account unaffected by sibling failure", multi.accounts[1].connected, true);
 }
 
+console.log("\n[7] system prompt — markAsRead adds exactly one line and nothing else");
+{
+  const marker = "   - Mark as read (applied automatically when this rule matches; no field to set)";
+  const full = {
+    markImportant: true, pinConversation: true, skipInbox: true, markReadAndLabel: true,
+    blockAndUnsubscribe: true, applyLabels: ["A", "B"],
+  };
+  const mk = (markAsRead?: boolean) => [
+    rule({
+      name: "Full", conditions: { senderDomain: ["x.com"], subjectContains: ["hi"] },
+      actions: markAsRead === undefined ? full : { ...full, markAsRead }, aiPrompt: "newsletters",
+    }),
+    rule({ name: "Other", ruleId: "y", actions: { skipInbox: true } }),
+  ];
+  const baseline = buildSystemPrompt(mk());
+  const withFlag = buildSystemPrompt(mk(true));
+  check("markAsRead:false produces the same prompt as an absent field", buildSystemPrompt(mk(false)), baseline);
+  check("markAsRead:true adds the automatic line exactly once",
+    withFlag.split("\n").filter((l) => l === marker).length, 1);
+  check("removing that one line gives back the baseline prompt byte for byte",
+    withFlag.split("\n").filter((l) => l !== marker).join("\n"), baseline);
+  check("baseline prompt never mentions the automatic mark-as-read line", baseline.includes("applied automatically"), false);
+  check("empty rule list prompt is unaffected", buildSystemPrompt([]).includes("applied automatically"), false);
+}
+
+console.log("\n[8] applyRuleConstraints — markAsRead edge values");
+{
+  const truthy = rule({ name: "T", actions: { markAsRead: "yes" as unknown as boolean } });
+  check("non-boolean truthy stored value is coerced to a real boolean",
+    applyRuleConstraints(aiResult(), truthy).shouldMarkAsRead, true);
+  const nul = rule({ name: "N", actions: { markAsRead: null as unknown as boolean } });
+  check("null stored value becomes false, not null",
+    applyRuleConstraints(aiResult(), nul).shouldMarkAsRead, false);
+  const reader = rule({ name: "Reader", actions: { markAsRead: true } });
+  const quietModel = applyRuleConstraints(aiResult({ matchedRuleName: "" }), reader);
+  check("matched rule marks read even when every model boolean is false",
+    [quietModel.shouldMarkAsRead, quietModel.shouldSkipInbox, quietModel.shouldMarkImportant], [true, false, false]);
+  check("result still has every schema field plus shouldMarkAsRead",
+    Object.keys(quietModel).sort(),
+    [...Object.keys(CategorizationResultSchema.shape), "shouldMarkAsRead"].sort());
+  const blocker = rule({ name: "Blk", actions: { markAsRead: true, blockAndUnsubscribe: true } });
+  const blk = applyRuleConstraints(aiResult({ shouldBlockAndUnsubscribe: true }), blocker);
+  check("markAsRead combines with blockAndUnsubscribe",
+    [blk.shouldMarkAsRead, blk.shouldBlockAndUnsubscribe], [true, true]);
+}
+
 console.log(`\n${pass} passed, ${fail} failed\n`);
-process.exit(fail === 0 ? 0 : 1);
+
+// The Gmail-mutating paths (poller + manual route) and rule persistence are
+// covered by a second harness that has to install module fakes before lib/ai
+// is loaded, so it runs in its own process.
+console.log("--- scripts/verify-actions.ts ---");
+const actions = spawnSync(
+  process.execPath,
+  [require.resolve("tsx/cli"), path.join(__dirname, "verify-actions.ts")],
+  { stdio: "inherit" }
+);
+
+process.exit(fail === 0 && actions.status === 0 ? 0 : 1);

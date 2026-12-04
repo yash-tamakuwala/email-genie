@@ -27,6 +27,7 @@ interface TestResult {
     markImportant: boolean;
     skipInbox: boolean;
     markReadAndLabel: boolean;
+    markAsRead: boolean;
     blockAndUnsubscribe: boolean;
     labels: string[];
     reasoning: string;
@@ -140,6 +141,7 @@ export async function POST(request: NextRequest) {
               markImportant: outcome.shouldMarkImportant,
               skipInbox: outcome.shouldSkipInbox,
               markReadAndLabel: outcome.shouldMarkReadAndLabel,
+              markAsRead: outcome.shouldMarkAsRead,
               blockAndUnsubscribe: outcome.shouldBlockAndUnsubscribe,
               labels: outcome.suggestedLabels,
               reasoning: outcome.reasoning,

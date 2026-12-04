@@ -24,6 +24,7 @@ interface RuleActions {
   pinConversation?: boolean;
   skipInbox?: boolean;
   markReadAndLabel?: boolean;
+  markAsRead?: boolean;
   applyLabels?: string[];
   blockAndUnsubscribe?: boolean;
 }
@@ -70,6 +71,7 @@ export default function RuleBuilder({ accounts, initialRule, onSave, onCancel }:
       pinConversation: initialRule?.actions?.pinConversation || false,
       skipInbox: initialRule?.actions?.skipInbox || false,
       markReadAndLabel: initialRule?.actions?.markReadAndLabel || false,
+      markAsRead: initialRule?.actions?.markAsRead || false,
       applyLabels: initialRule?.actions?.applyLabels?.join(", ") || "",
       blockAndUnsubscribe: initialRule?.actions?.blockAndUnsubscribe || false,
     },
@@ -112,6 +114,7 @@ export default function RuleBuilder({ accounts, initialRule, onSave, onCancel }:
       ruleData.actions.pinConversation ||
       ruleData.actions.skipInbox ||
       ruleData.actions.markReadAndLabel ||
+      ruleData.actions.markAsRead ||
       ruleData.actions.blockAndUnsubscribe ||
       (ruleData.actions.applyLabels && ruleData.actions.applyLabels.trim().length > 0);
 
@@ -146,6 +149,7 @@ export default function RuleBuilder({ accounts, initialRule, onSave, onCancel }:
         pinConversation: ruleData.actions.pinConversation,
         skipInbox: ruleData.actions.skipInbox,
         markReadAndLabel: ruleData.actions.markReadAndLabel,
+        markAsRead: ruleData.actions.markAsRead,
         blockAndUnsubscribe: ruleData.actions.blockAndUnsubscribe,
         applyLabels: ruleData.actions.applyLabels
           ? ruleData.actions.applyLabels.split(",").map((s) => s.trim()).filter(Boolean)
@@ -428,6 +432,20 @@ export default function RuleBuilder({ accounts, initialRule, onSave, onCancel }:
               }
             />
             <Label htmlFor="markReadAndLabel">👁️ Mark as read & move to label (keep in inbox for search)</Label>
+          </div>
+
+          <div className="flex items-center space-x-2">
+            <Switch
+              id="markAsRead"
+              checked={ruleData.actions.markAsRead}
+              onCheckedChange={(checked) =>
+                setRuleData({
+                  ...ruleData,
+                  actions: { ...ruleData.actions, markAsRead: checked },
+                })
+              }
+            />
+            <Label htmlFor="markAsRead">✅ Mark as read</Label>
           </div>
 
           <div className="flex items-center space-x-2">

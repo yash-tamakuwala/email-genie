@@ -218,6 +218,7 @@ export default function LogsPage() {
                         <div className="text-xs text-gray-500 mt-2">
                           <div>Important: {categorizationData.shouldMarkImportant ? "Yes" : "No"}</div>
                           <div>Skip Inbox: {categorizationData.shouldSkipInbox ? "Yes" : "No"}</div>
+                          <div>Mark as Read: {categorizationData.shouldMarkAsRead ? "Yes" : "No"}</div>
                           {categorizationData.suggestedLabels?.length > 0 && (
                             <div>Labels: {categorizationData.suggestedLabels.join(", ")}</div>
                           )}

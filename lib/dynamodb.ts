@@ -69,6 +69,7 @@ export interface CategorizationRule {
     pinConversation?: boolean;
     skipInbox?: boolean;
     markReadAndLabel?: boolean;
+    markAsRead?: boolean;
     applyLabels?: string[];
     blockAndUnsubscribe?: boolean;
   };

@@ -31,6 +31,7 @@ interface PredictedActions {
   markImportant: boolean;
   skipInbox: boolean;
   markReadAndLabel: boolean;
+  markAsRead: boolean;
   blockAndUnsubscribe: boolean;
   labels: string[];
   reasoning: string;
@@ -70,7 +71,8 @@ function predictedLabels(p: PredictedActions): string[] {
   const out: string[] = [];
   if (p.markImportant) out.push("mark important");
   if (p.skipInbox) out.push("archive");
-  if (p.markReadAndLabel) out.push("mark read");
+  if (p.markReadAndLabel) out.push("mark read + label");
+  if (p.markAsRead) out.push("mark read");
   if (p.blockAndUnsubscribe) out.push("block + unsubscribe");
   p.labels.forEach((l) => out.push(`label: ${l}`));
   return out;
