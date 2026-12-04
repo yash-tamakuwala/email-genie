@@ -22,6 +22,7 @@ interface RuleActions {
   markImportant?: boolean;
   pinConversation?: boolean;
   skipInbox?: boolean;
+  markAsRead?: boolean;
   applyLabels?: string[];
 }
 
@@ -406,6 +407,9 @@ export default function GlobalRulesPage() {
                       )}
                       {rule.actions.skipInbox && (
                         <Badge variant="secondary" className="text-xs">📭 Skip Inbox</Badge>
+                      )}
+                      {rule.actions.markAsRead && (
+                        <Badge variant="secondary" className="text-xs">✅ Mark as Read</Badge>
                       )}
                       {rule.actions.applyLabels?.map((label) => (
                         <Badge key={label} variant="secondary" className="text-xs">

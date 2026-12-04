@@ -26,7 +26,12 @@ export const CategorizationResultSchema = z.object({
   confidence: z.number().min(0).max(1).describe("Confidence score of the categorization (0-1)"),
 });
 
-export type CategorizationResult = z.infer<typeof CategorizationResultSchema>;
+// shouldMarkAsRead is deliberately NOT on the schema: the model is never asked
+// about it. Once the rule match is settled, marking read is not a judgement
+// call, so it is copied from the matched rule's actions.markAsRead.
+export type CategorizationResult = z.infer<typeof CategorizationResultSchema> & {
+  shouldMarkAsRead: boolean;
+};
 
 // What categorizeEmail actually returns: the model-shaped result plus runtime
 // metadata about how it was produced. Kept off the schema so the model is never
@@ -45,8 +50,8 @@ export interface EmailData {
   snippet: string;
 }
 
-// Build system prompt for AI categorization
-function buildSystemPrompt(rules: CategorizationRule[]): string {
+// Build system prompt for AI categorization. Exported for verify-categorization.
+export function buildSystemPrompt(rules: CategorizationRule[]): string {
   let prompt = `You are an intelligent email categorization assistant. Your job is to analyze incoming emails and suggest appropriate actions based on the user's defined rules.
 
 Available actions:
@@ -84,6 +89,7 @@ User's rules (in priority order):
     if (rule.actions.pinConversation) prompt += "\n   - Pin conversation";
     if (rule.actions.skipInbox) prompt += "\n   - Skip inbox";
     if (rule.actions.markReadAndLabel) prompt += "\n   - Mark as read and move to label";
+    if (rule.actions.markAsRead) prompt += "\n   - Mark as read (applied automatically when this rule matches; no field to set)";
     if (rule.actions.blockAndUnsubscribe) prompt += "\n   - Block sender and unsubscribe";
     if (rule.actions.applyLabels?.length) {
       prompt += `\n   - Apply labels: ${rule.actions.applyLabels.join(", ")}`;
@@ -246,7 +252,7 @@ export function pickHigherPriority(
 }
 
 export function applyRuleConstraints(
-  categorization: CategorizationResult,
+  categorization: z.infer<typeof CategorizationResultSchema>,
   matchedRule: CategorizationRule | null
 ): CategorizationResult {
   if (!matchedRule) {
@@ -256,6 +262,7 @@ export function applyRuleConstraints(
       shouldPinConversation: false,
       shouldSkipInbox: false,
       shouldMarkReadAndLabel: false,
+      shouldMarkAsRead: false,
       shouldBlockAndUnsubscribe: false,
       suggestedLabels: [],
       matchedRuleName: "",
@@ -293,6 +300,8 @@ export function applyRuleConstraints(
     shouldMarkReadAndLabel:
       Boolean(categorization.shouldMarkReadAndLabel) &&
       Boolean(matchedRule.actions.markReadAndLabel),
+    // Rule-derived, never model-decided (see CategorizationResult).
+    shouldMarkAsRead: Boolean(matchedRule.actions.markAsRead),
     shouldBlockAndUnsubscribe:
       Boolean(categorization.shouldBlockAndUnsubscribe) &&
       Boolean(matchedRule.actions.blockAndUnsubscribe),
@@ -319,6 +328,7 @@ export async function categorizeEmail(
       shouldPinConversation: false,
       shouldSkipInbox: false,
       shouldMarkReadAndLabel: false,
+      shouldMarkAsRead: false,
       shouldBlockAndUnsubscribe: false,
       suggestedLabels: [],
       isFinancialDocument: false,
@@ -379,8 +389,8 @@ Based on the rules, what actions should be applied to this email?`;
   }
 }
 
-// Fallback rule-based categorization (without AI)
-function fallbackCategorization(
+// Fallback rule-based categorization (without AI). Exported for verify-categorization.
+export function fallbackCategorization(
   email: EmailData,
   rules: CategorizationRule[]
 ): CategorizationResult {
@@ -389,6 +399,7 @@ function fallbackCategorization(
     shouldPinConversation: false,
     shouldSkipInbox: false,
     shouldMarkReadAndLabel: false,
+    shouldMarkAsRead: false,
     shouldBlockAndUnsubscribe: false,
     suggestedLabels: [],
     isFinancialDocument: false,
@@ -416,6 +427,9 @@ function fallbackCategorization(
     }
     if (matchedRule.actions.markReadAndLabel) {
       result.shouldMarkReadAndLabel = true;
+    }
+    if (matchedRule.actions.markAsRead) {
+      result.shouldMarkAsRead = true;
     }
     if (matchedRule.actions.blockAndUnsubscribe) {
       result.shouldBlockAndUnsubscribe = true;

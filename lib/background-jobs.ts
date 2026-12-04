@@ -21,6 +21,7 @@ import {
   getOrCreateLabel, 
   markImportant, 
   markReadAndMoveToLabel,
+  markAsRead,
   getMessage,
   extractUnsubscribeInfo,
   processUnsubscribe,
@@ -211,6 +212,10 @@ export async function runEmailProcessingJob(): Promise<JobRunSummary> {
               appliedActions.push("archived");
             }
 
+            // markReadAndLabel already strips UNREAD while labelling; track that so
+            // the standalone mark-as-read action doesn't repeat the Gmail call.
+            let alreadyMarkedRead = false;
+
             if (categorization.shouldMarkReadAndLabel && categorization.suggestedLabels.length > 0) {
               const labelIds: string[] = [];
               for (const labelName of categorization.suggestedLabels) {
@@ -225,6 +230,7 @@ export async function runEmailProcessingJob(): Promise<JobRunSummary> {
               if (labelIds.length > 0) {
                 await markReadAndMoveToLabel(accessToken, refreshToken, email.messageId, labelIds);
                 appliedActions.push(`marked_read_and_labeled:${categorization.suggestedLabels.join(",")}`);
+                alreadyMarkedRead = true;
               }
             } else if (categorization.suggestedLabels.length > 0) {
               const labelIds: string[] = [];
@@ -241,6 +247,12 @@ export async function runEmailProcessingJob(): Promise<JobRunSummary> {
                 await applyLabels(accessToken, refreshToken, email.messageId, labelIds);
                 appliedActions.push(`applied_labels:${categorization.suggestedLabels.join(",")}`);
               }
+            }
+
+            // Standalone mark-as-read: independent of labels and archiving.
+            if (categorization.shouldMarkAsRead && !alreadyMarkedRead) {
+              await markAsRead(accessToken, refreshToken, email.messageId);
+              appliedActions.push("marked_read");
             }
 
             const emailId = generateEmailId();

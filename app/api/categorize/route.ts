@@ -10,6 +10,7 @@ import {
   refreshAccessToken,
   markImportant,
   archiveMessage,
+  markAsRead,
   getOrCreateLabel,
   applyLabels,
   getMessage,
@@ -204,6 +205,13 @@ export async function POST(request: NextRequest) {
           await applyLabels(accessToken, refreshToken, messageId, labelIds);
           appliedActions.push(`applied_labels:${categorization.suggestedLabels.join(",")}`);
         }
+      }
+
+      // Mark as read - independent of labels and archiving. This route has no
+      // markReadAndLabel path, so there is no earlier UNREAD removal to dedupe against.
+      if (categorization.shouldMarkAsRead) {
+        await markAsRead(accessToken, refreshToken, messageId);
+        appliedActions.push("marked_read");
       }
 
       // Note: Pin conversation is not directly supported by Gmail API

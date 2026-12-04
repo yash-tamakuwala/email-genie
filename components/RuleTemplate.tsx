@@ -17,6 +17,7 @@ interface RuleActions {
   markImportant?: boolean;
   pinConversation?: boolean;
   skipInbox?: boolean;
+  markAsRead?: boolean;
   applyLabels?: string[];
 }
 
